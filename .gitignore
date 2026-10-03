@@ -1,0 +1,4 @@
+.session/
+endpoint/
+__pycache__/
+*.local.json

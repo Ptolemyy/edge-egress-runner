@@ -1,0 +1,44 @@
+name: Temporary VLESS session
+run-name: VLESS session (${{ inputs.duration_minutes }} minutes) ${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration_minutes:
+        description: Session lifetime; stops automatically, no scheduled restarts
+        type: choice
+        options: ['60', '120', '240', '300']
+        default: '120'
+      request_id:
+        description: Optional identifier for the local client
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: temporary-vless-session
+  cancel-in-progress: true
+
+jobs:
+  session:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 315
+    env:
+      VLESS_UUID: ${{ secrets.VLESS_UUID }}
+      WS_PATH: ${{ secrets.WS_PATH }}
+      DURATION_MINUTES: ${{ inputs.duration_minutes }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Start authenticated endpoint
+        run: python3 session.py prepare
+      - name: Publish endpoint metadata (no credentials)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: endpoint-${{ github.run_id }}
+          path: endpoint/session.json
+          retention-days: 1
+          if-no-files-found: error
+      - name: Keep session alive until its time limit
+        run: python3 session.py hold
