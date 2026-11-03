@@ -1,4 +1,4 @@
-name: Temporary VLESS session
+﻿name: Temporary VLESS session
 run-name: VLESS session (${{ inputs.duration_minutes }} minutes) ${{ inputs.request_id }}
 
 on:
@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: temporary-vless-session
+  group: temporary-vless-session-${{ inputs.request_id || github.run_id }}
   cancel-in-progress: true
 
 jobs:
