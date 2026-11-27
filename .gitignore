@@ -1,4 +1,18 @@
+# session runtime
 .session/
 endpoint/
+inventory.json
+plan.json
+
+# python
 __pycache__/
-*.local.json
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+
+# editors
+.vscode/
+.idea/
+.DS_Store
