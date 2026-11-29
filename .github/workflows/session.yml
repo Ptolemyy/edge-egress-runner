@@ -1,44 +1,120 @@
-﻿name: Temporary VLESS session
-run-name: VLESS session (${{ inputs.duration_minutes }} minutes) ${{ inputs.request_id }}
+name: Deploy · Edge Egress Session
+run-name: edge session · ${{ inputs.duration_minutes }}m · ${{ inputs.request_id }}
+
+# One dispatch, one exit. Runs are intentionally independent: nothing is queued
+# behind anything else, so a caller can always start a replacement while the
+# current exit is still serving.
 
 on:
   workflow_dispatch:
     inputs:
       duration_minutes:
-        description: Session lifetime; stops automatically, no scheduled restarts
-        type: choice
-        options: ['60', '120', '240', '300']
-        default: '120'
+        description: Session lifetime in minutes (30-350)
+        type: number
+        default: 330
       request_id:
-        description: Optional identifier for the local client
+        description: Caller correlation id, recorded in the run name
         type: string
         required: false
+      region_hint:
+        description: Region tag for reporting only
+        type: choice
+        options: [auto, fra, iad, sin]
+        default: auto
 
 permissions:
   contents: read
 
 concurrency:
-  group: temporary-vless-session-${{ inputs.request_id || github.run_id }}
-  cancel-in-progress: true
+  group: edge-session-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  PYTHONUNBUFFERED: '1'
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
 
 jobs:
-  session:
+  verify:
+    name: verify
     runs-on: ubuntu-24.04
-    timeout-minutes: 315
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install lint and test tooling
+        run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check .
+      - name: Unit tests
+        run: pytest -q
+
+  serve:
+    name: serve
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.duration_minutes + 15 }}
+    environment: egress
     env:
       VLESS_UUID: ${{ secrets.VLESS_UUID }}
       WS_PATH: ${{ secrets.WS_PATH }}
       DURATION_MINUTES: ${{ inputs.duration_minutes }}
+      REGION_HINT: ${{ inputs.region_hint }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Start authenticated endpoint
-        run: python3 session.py prepare
-      - name: Publish endpoint metadata (no credentials)
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: '3.12'
+
+      - name: Restore pinned binaries
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: .session
+          key: edge-binaries-${{ runner.os }}-${{ hashFiles('edge_runner/assets.py') }}
+
+      - name: Validate session input
+        run: python -m edge_runner check
+
+      - name: Provision exit
+        run: python -m edge_runner prepare
+
+      - name: Verify handshake
+        run: python -m edge_runner probe
+
+      - name: Publish endpoint descriptor
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
           name: endpoint-${{ github.run_id }}
           path: endpoint/session.json
           retention-days: 1
           if-no-files-found: error
-      - name: Keep session alive until its time limit
-        run: python3 session.py hold
+
+      - name: Report session
+        run: |
+          {
+            echo "### Edge session \`${{ github.run_id }}\`"
+            echo
+            echo "| field | value |"
+            echo "| --- | --- |"
+            echo "| budget | ${{ inputs.duration_minutes }} min |"
+            echo "| region hint | ${{ inputs.region_hint }} |"
+            echo "| caller | \`${{ inputs.request_id }}\` |"
+            echo
+            jq -r '"endpoint: `" + .server + "`\nexpires: <t:" + (.expires_at|tostring) + ":R>"' endpoint/session.json
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Hold session open
+        run: python -m edge_runner hold
+
+      - name: Collect logs on failure
+        if: failure()
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: session-logs-${{ github.run_id }}
+          path: |
+            .session/*.log
+          retention-days: 2
+          if-no-files-found: ignore
