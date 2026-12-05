@@ -1,0 +1,60 @@
+name: Schedule · Session Renewal
+
+# Keeps one exit serving and at most one standby ready, without any external
+# controller. The decision table lives in tools/reconcile.py so this file only
+# collects state and applies the plan.
+
+on:
+  schedule:
+    - cron: '*/20 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: edge-session-renewal
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  PYTHONUNBUFFERED: '1'
+
+jobs:
+  reconcile:
+    name: reconcile pool
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: '3.12'
+
+      - name: Read session inventory
+        run: |
+          gh run list --workflow session.yml --limit 10 \
+            --json databaseId,status,createdAt \
+            | jq '{sessions: [.[] | {id: .databaseId, status: .status, created_at: (.createdAt | fromdateiso8601)}], now: (now | floor)}' \
+            > inventory.json
+
+      - name: Plan
+        run: python tools/reconcile.py < inventory.json | tee plan.json
+
+      - name: Retire surplus sessions
+        run: |
+          for id in $(jq -r '.cancel[]' plan.json); do
+            echo "cancelling $id"
+            gh run cancel "$id"
+          done
+
+      - name: Start replacement
+        run: |
+          if [ "$(jq -r .dispatch plan.json)" != "true" ]; then
+            echo "pool healthy, nothing to dispatch"
+            exit 0
+          fi
+          gh workflow run session.yml \
+            -f duration_minutes="$(jq -r .duration_minutes plan.json)" \
+            -f request_id="renew-$(date +%s)"
