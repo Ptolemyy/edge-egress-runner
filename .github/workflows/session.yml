@@ -1,5 +1,5 @@
 name: Deploy · Edge Egress Session
-run-name: edge session · ${{ inputs.duration_minutes }}m · ${{ inputs.request_id }}
+run-name: edge session · ${{ inputs.duration_minutes || 330 }}m · ${{ inputs.request_id || github.run_id }}
 
 # One dispatch, one exit. Runs are intentionally independent: nothing is queued
 # behind anything else, so a caller can always start a replacement while the
@@ -10,8 +10,8 @@ on:
     inputs:
       duration_minutes:
         description: Session lifetime in minutes (30-350)
-        type: number
-        default: 330
+        type: string
+        default: '330'
       request_id:
         description: Caller correlation id, recorded in the run name
         type: string
