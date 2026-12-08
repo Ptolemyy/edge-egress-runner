@@ -71,6 +71,10 @@ without any external controller:
 only applies the plan it prints. Because the schedule survives a caller outage,
 renewal keeps working even when the consumer is offline.
 
+> Note: GitHub disables `schedule` triggers on a public repository after 60 days
+> without commits. A caller that polls the pool is unaffected; if you rely on the
+> scheduled path alone, keep a commit or a manual dispatch in that window.
+
 ## Usage
 
 ### Dispatch
