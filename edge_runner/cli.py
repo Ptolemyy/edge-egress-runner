@@ -29,8 +29,8 @@ DESCRIPTOR = ENDPOINT_DIR / "session.json"
 TUNNEL_LOG = STATE / "tunnel.log"
 XRAY_LOG = STATE / "xray.log"
 HOLD_TICK_SECONDS = 15
-PROBE_ATTEMPTS = 10
-PROBE_PAUSE_SECONDS = 6
+PROBE_ATTEMPTS = 22
+PROBE_PAUSE_SECONDS = 5
 
 
 def _log(message: str) -> None:
@@ -133,7 +133,6 @@ def probe() -> None:
         _log(f"probe {attempt}: {reason}")
         time.sleep(PROBE_PAUSE_SECONDS)
     raise tunnel.TunnelError("endpoint never answered a handshake")
-
 
 def hold() -> None:
     """Keep the session open until its budget runs out."""
