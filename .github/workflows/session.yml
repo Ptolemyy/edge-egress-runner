@@ -55,7 +55,7 @@ jobs:
     name: serve
     needs: verify
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.duration_minutes + 15 }}
+    timeout-minutes: 360
     environment: egress
     env:
       VLESS_UUID: ${{ secrets.VLESS_UUID }}
